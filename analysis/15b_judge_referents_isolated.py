@@ -110,23 +110,26 @@ def judge(r) -> dict:
     u = ge.judge_text(p["description_only"], DESCRIPTION_ONLY_SCHEMA)
     dt = ge.judge_drawing_text(r["image_path"], p["drawing_target"], tp.DRAWING_TARGET_SCHEMA)
     ut = ge.judge_text(p["description_target"], tp.DESCRIPTION_TARGET_SCHEMA)
+    # Sanity check: A None (missing image, unparseable JSON) must not be saved: a saved row counts as
+    # done, so the trial would never be retried on rerun.
+    if any(x is None for x in (d, u, dt, ut)):
+        return None
 
-    d_ref = tp._norm(d.get("drawing_referent")) if d else ""
-    u_ref = tp._norm(u.get("description_referent")) if u else ""
+    d_ref = tp._norm(d.get("drawing_referent"))
+    u_ref = tp._norm(u.get("description_referent"))
     cat = r["target_category"]
     return {
         "drawing_referent_iso": d_ref or None,
-        "drawing_confidence_iso": d.get("drawing_confidence") if d else None,
+        "drawing_confidence_iso": d.get("drawing_confidence"),
         "utterance_referent_iso": u_ref or None,
-        "utterance_confidence_iso": u.get("description_confidence") if u else None,
+        "utterance_confidence_iso": u.get("description_confidence"),
         # same conventions as 15: "unclear" never agrees; a missing label is unknown
         "referents_agree_iso": (None if not d_ref or not u_ref
                                 else (d_ref == u_ref and d_ref != "unclear")),
         "drawing_referent_correct_iso": None if not d_ref else d_ref == cat,
         "utterance_referent_correct_iso": None if not u_ref else u_ref == cat,
-        "drawing_recognizability": dt.get("drawing_recognizability") if dt else None,
-        "description_recognizability": (ut.get("description_recognizability")
-                                        if ut else None),
+        "drawing_recognizability": dt.get("drawing_recognizability"),
+        "description_recognizability": ut.get("description_recognizability"),
     }
 
 
@@ -163,9 +166,16 @@ def main():
 
     OUT_CSV.parent.mkdir(parents=True, exist_ok=True)
     records = done_df.to_dict("records")
+    n_failed = 0 # count trials that returned None (missing image, unparseable JSON) and were not saved
     try:
         for i, (_, r) in enumerate(todo.iterrows(), 1):
-            rec = {**r.to_dict(), **judge(r)}
+            j = judge(r)
+            if j is None:
+                n_failed += 1
+                print(f"  [{i}/{len(todo)}] ! {r['participant_id']} {r['target_category']}: "
+                      f"empty response, not saved — will retry on rerun")
+                continue
+            rec = {**r.to_dict(), **j}
             records.append(rec)
             pd.DataFrame(records).to_csv(OUT_CSV, index=False)
             print(f"  [{i}/{len(todo)}] {r['participant_id']:>6} {r['target_category']:<9} "
@@ -178,6 +188,8 @@ def main():
         if records:
             pd.DataFrame(records).to_csv(OUT_CSV, index=False)
             print(f"saved {len(records)} rows -> {OUT_CSV}")
+            if n_failed:
+                print(f"  ! {n_failed} trials had an empty response and were not saved")
 
 
 if __name__ == "__main__":
