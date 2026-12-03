@@ -48,6 +48,36 @@ cat("age range:", sprintf("%.1f-%.1f yrs", min(judgments$age_yrs), max(judgments
 count(judgments, target_category)
 ```
 
+## 0. Join check: joint vs. isolated referents
+
+`15b` writes isolated referents for the same trials as `15`. Before comparing them, list
+the rows that are in only one file, so a join doesn't silently drop them. Both sides are
+compared before the interference filter, since `15b` keeps interference trials too.
+
+```{r join-check}
+ISOLATED_VERSION <- "iso1"   # bump alongside 15b_judge_referents_isolated.py
+ISOLATED_CSV     <- "../data/judgments/referents_isolated_within_child.csv"
+JOIN_KEYS        <- c("participant_id", "target_category")
+
+if (file.exists(ISOLATED_CSV)) {
+  isolated <- read_csv(ISOLATED_CSV) %>% filter(isolated_version == ISOLATED_VERSION)
+  joint    <- read_csv("../data/judgments/alignment_within_child.csv") %>%
+    filter(prompt_version == PROMPT_VERSION)
+
+  only_joint    <- anti_join(joint, isolated, by = JOIN_KEYS)
+  only_isolated <- anti_join(isolated, joint, by = JOIN_KEYS)
+
+  cat("joint:", nrow(joint), "| isolated:", nrow(isolated),
+      "| matched:", nrow(semi_join(joint, isolated, by = JOIN_KEYS)), "\n")
+  cat("only in alignment_within_child.csv:", nrow(only_joint), "\n")
+  print(select(only_joint, all_of(JOIN_KEYS)), n = Inf)
+  cat("only in referents_isolated_within_child.csv:", nrow(only_isolated), "\n")
+  print(select(only_isolated, all_of(JOIN_KEYS)), n = Inf)
+} else {
+  cat("no", ISOLATED_CSV, "yet; run 15b_judge_referents_isolated.py\n")
+}
+```
+
 ## 1.Overall score distribution (children only)
 
 ```{r score-distribution, fig.width=8, fig.height=4}
