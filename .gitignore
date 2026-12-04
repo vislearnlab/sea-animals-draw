@@ -12,9 +12,11 @@ preprocessing/run_coding_scheme_full.py
 preprocessing/run_coding_scheme_subset.py
 analysis/09_human_vs_gemini_features.R 
 data/tidy/*.bak_*
-data/embeddings
-data/judgments
-data/embeddings/gemini/_cache/
+data/embeddings/*
+!data/embeddings/gemini/
+data/embeddings/gemini/*
+!data/embeddings/gemini/draw_gemini_embeddings_full.csv
+!data/embeddings/gemini/utterance_gemini_embeddings.csv
 data/raw
 data_intermediates/*
 data/clean
