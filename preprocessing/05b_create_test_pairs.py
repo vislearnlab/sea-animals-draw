@@ -3,8 +3,8 @@ Build data/test_pairs/{drawings,utterances}.csv — small hand-picked good/bad
 contrast sets, one pair per sea animal per modality, for prompt/metric sanity checks.
 
 
-Run from the preprocessing/ directory, after 05b_add_trial_num.py:
-    python 05c_create_test_pairs.py
+Run from the preprocessing/ directory, after 05a_create_tidy_data:
+    python 05b_create_test_pairs.py
 """
 
 from pathlib import Path

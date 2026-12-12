@@ -54,5 +54,5 @@ Total (drawing OR utterance): 89
 
 === FULL DATASET (all participants, before exclusions) ===
 
-Total rows in drawings.csv: 638
+Total rows in drawings_highres.csv: 638
 Total rows in utterances.csv: 638
