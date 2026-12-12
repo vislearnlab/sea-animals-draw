@@ -48,7 +48,9 @@ RNG = np.random.default_rng(0)
 # all-NaN cells (a category the child never produced) are expected and stay NaN
 warnings.filterwarnings("ignore", message="Mean of empty slice", category=RuntimeWarning)
 
-TIDY_DRAW = REPO_ROOT / "data/tidy/drawings.csv"
+# True uses CLIP drawing similarities from the 768px highres drawings (05a with HIGHRES)
+HIGHRES = True
+TIDY_DRAW = REPO_ROOT / ("data/tidy/drawings_highres.csv" if HIGHRES else "data/tidy/drawings.csv")
 TIDY_UTT = REPO_ROOT / "data/tidy/utterances.csv"
 
 # (label, drawing csv, utterance csv). The CLIP values live in the tidy files.

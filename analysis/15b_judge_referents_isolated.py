@@ -133,11 +133,8 @@ def judge(r) -> dict:
     }
 
 
-def load_progress() -> tuple[pd.DataFrame, set]:
-    if OUT_CSV.exists():
-        done = pd.read_csv(OUT_CSV)
-        return done, set(map(tuple, done[KEY_COLS].astype(str).values))
-    return pd.DataFrame(), set()
+def load_progress() -> pd.DataFrame:
+    return pd.read_csv(OUT_CSV) if OUT_CSV.exists() else pd.DataFrame()
 
 
 def main():
@@ -148,9 +145,9 @@ def main():
 
     trials = wc.build_trials().drop(columns=["prompt_version"])
     trials["isolated_version"] = ISOLATED_VERSION
-    done_df, done_keys = load_progress()
-    todo = trials[[tuple(str(v) for v in row) not in done_keys
-                   for row in trials[KEY_COLS].values]]
+    # Re-judges any trial whose image or utterance text changed since it was saved
+    todo, done_df = tp.split_outstanding(trials, load_progress(), KEY_COLS,
+                                         ["image_path", "utterance_text"])
     if args.limit is not None:
         todo = todo.head(args.limit)
     print(f"{len(trials)} trials, {len(trials) - len(todo)} done, {len(todo)} to do "

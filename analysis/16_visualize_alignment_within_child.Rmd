@@ -115,15 +115,76 @@ judgments %>%
 ## 2. Alignment score by age
 
 ### All participants
-```{r age-alignment-overall, fig.width=8, fig.height=4.5}
-age_score_plot <- function(dat, subtitle) {
-  means <- dat %>%
-    group_by(age_yrs) %>%
-    summarise(score = mean(score), n = n(), .groups = "drop")
 
-  ggplot(dat, aes(age_yrs, score)) +
-    geom_smooth(method = "lm", se = TRUE, colour = "grey55",
-                fill = "grey80", linewidth = 0.7) +
+Each age plot is drawn twice: with a linear fit, and with a logistic fit drawn the same way
+as the referent-agreement curves in section 3 (a logistic regression with its 95% CI band).
+Here it is fit to score / 100 with a quasibinomial family, so it runs between 0 and 100 and,
+like the linear fit, has two parameters.
+
+```{r age-alignment-overall, fig.width=8, fig.height=4.5}
+# Logistic regression of score / 100 on age; quasibinomial because the outcome is a
+# proportion rather than 0/1 trials
+fit_logistic <- function(dat) {
+  glm(score / 100 ~ age_yrs, family = quasibinomial, data = dat)
+}
+
+# Four-parameter logistic: also estimates the lower and upper plateaus, bounded to the 0-100
+# score range ("port"). SSfpl's self-start fails on the pooled data and its unbounded fit puts
+# the children's lower plateau below 0.
+fit_logistic_4p <- function(dat) {
+  tryCatch(
+    nls(score ~ lower + (upper - lower) / (1 + exp((xmid - age_yrs) / scal)), data = dat,
+        start = list(lower = 20, upper = 90, xmid = 5, scal = 1), algorithm = "port",
+        lower = c(0, 0, min(dat$age_yrs), 0.05), upper = c(100, 100, max(dat$age_yrs), 20)),
+    error = function(e) NULL)
+}
+
+# nls gives no standard errors for predictions, so the 95% band comes from a participant-level
+# bootstrap: resample participants (each with all their trials), refit, and take the
+# 2.5th/97.5th percentiles of the predicted curve at each age
+boot_logistic_4p <- function(dat, ages, n_boot = 500, seed = 1) {
+  set.seed(seed)
+  ids <- unique(dat$participant_id)
+  preds <- replicate(n_boot, {
+    b <- tibble(participant_id = sample(ids, replace = TRUE)) %>%
+      left_join(dat, by = "participant_id", relationship = "many-to-many")
+    m <- fit_logistic_4p(b)
+    if (is.null(m)) rep(NA_real_, length(ages)) else predict(m, newdata = tibble(age_yrs = ages))
+  })
+  tibble(lower = apply(preds, 1, quantile, 0.025, na.rm = TRUE),
+         upper = apply(preds, 1, quantile, 0.975, na.rm = TRUE))
+}
+
+age_score_plot <- function(dat, subtitle, fit = c("linear", "logistic", "logistic4p")) {
+  fit <- match.arg(fit)
+
+  p <- ggplot(dat, aes(age_yrs, score))
+  if (fit == "linear") {
+    p <- p + geom_smooth(method = "lm", se = TRUE, colour = "grey55",
+                         fill = "grey80", linewidth = 0.7)
+  } else if (fit == "logistic") {
+    # same construction as geom_smooth's glm band: CI on the link scale, then back-transformed
+    m <- fit_logistic(dat)
+    curve <- tibble(age_yrs = seq(min(dat$age_yrs), max(dat$age_yrs), length.out = 200))
+    pr <- predict(m, newdata = curve, type = "link", se.fit = TRUE)
+    curve <- curve %>%
+      mutate(score = 100 * plogis(pr$fit),
+             lower = 100 * plogis(pr$fit - 1.96 * pr$se.fit),
+             upper = 100 * plogis(pr$fit + 1.96 * pr$se.fit))
+    p <- p +
+      geom_ribbon(data = curve, aes(ymin = lower, ymax = upper), fill = "grey80", alpha = 0.6) +
+      geom_line(data = curve, colour = "grey45", linewidth = 0.8)
+  } else {
+    m <- fit_logistic_4p(dat)
+    curve <- tibble(age_yrs = seq(min(dat$age_yrs), max(dat$age_yrs), length.out = 200))
+    curve <- bind_cols(curve, boot_logistic_4p(dat, curve$age_yrs)) %>%
+      mutate(score = predict(m, newdata = curve))
+    p <- p +
+      geom_ribbon(data = curve, aes(ymin = lower, ymax = upper), fill = "grey80", alpha = 0.6) +
+      geom_line(data = curve, colour = "grey45", linewidth = 0.8)
+  }
+
+  p +
     geom_point(aes(colour = age_yrs), alpha = .5, size = 1.8) +
     scale_colour_viridis_c(end = 0.9, guide = "none") +
     scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 25)) +
@@ -141,6 +202,18 @@ p
 ggsave(fig_path("age_alignment_overall"), p, width = 8, height = 4.5, dpi = 300)
 ```
 
+```{r age-alignment-overall-logistic, fig.width=8, fig.height=4.5}
+p <- age_score_plot(
+  judgments,
+  sprintf("all categories pooled; %d trials, children and adults; grey line is a logistic fit",
+          nrow(judgments)),
+  fit = "logistic")
+p
+ggsave(fig_path("age_alignment_overall_logistic"), p, width = 8, height = 4.5, dpi = 300)
+```
+
+### Children only
+
 ```{r age-alignment-children, fig.width=8, fig.height=4.5}
 p <- age_score_plot(
   children,
@@ -148,6 +221,68 @@ p <- age_score_plot(
           nrow(children)))
 p
 ggsave(fig_path("age_alignment_children"), p, width = 8, height = 4.5, dpi = 300)
+```
+
+```{r age-alignment-children-logistic, fig.width=8, fig.height=4.5}
+p <- age_score_plot(
+  children,
+  sprintf("all categories pooled; %d child trials only; grey line is a logistic fit",
+          nrow(children)),
+  fit = "logistic")
+p
+ggsave(fig_path("age_alignment_children_logistic"), p, width = 8, height = 4.5, dpi = 300)
+```
+
+The four-parameter logistic, which has the smallest residuals for children (see the comparison
+below). Its band is a 95% participant-level bootstrap (500 resamples of children), so unlike the
+two bands above it accounts for repeated trials from the same child and comes out wider.
+
+```{r age-alignment-children-logistic4p, fig.width=8, fig.height=4.5}
+p <- age_score_plot(
+  children,
+  sprintf("all categories pooled; %d child trials only; grey line is a four-parameter logistic fit",
+          nrow(children)),
+  fit = "logistic4p")
+p
+ggsave(fig_path("age_alignment_children_logistic4p"), p, width = 8, height = 4.5, dpi = 300)
+
+# lower/upper plateaus, xmid = age (yrs) at the halfway point, scal = how many years the rise
+# is spread over
+round(coef(fit_logistic_4p(children)), 2)
+```
+
+### Linear vs logistic fit
+
+Residual SE and RSS are on the 0-100 score scale, so lower means the curve sits closer to the
+points. AIC and BIC (lower is better) are computed the same way for every model, from the RSS
+with a normal error term, so they also charge for extra parameters. The plotted logistic has
+two parameters like the linear fit. The four-parameter logistic also estimates its lower and
+upper plateaus (bounded to 0-100); it is listed for comparison and not plotted. These are
+trial-level fits that ignore repeated trials per child, so use them to compare shapes, not for
+inference (section 7 has the mixed models).
+
+```{r age-fit-comparison}
+compare_age_fits <- function(dat, sample) {
+  fitted_scores <- list(
+    linear                  = fitted(lm(score ~ age_yrs, data = dat)),
+    `logistic (plotted)`    = 100 * fitted(fit_logistic(dat)),
+    `logistic, 4-parameter` = fitted(fit_logistic_4p(dat))
+  )
+  n_coef <- c(linear = 2, `logistic (plotted)` = 2, `logistic, 4-parameter` = 4)
+  n <- nrow(dat)
+  bind_rows(lapply(names(fitted_scores), function(nm) {
+    rss <- sum((dat$score - fitted_scores[[nm]])^2)
+    k <- n_coef[[nm]] + 1                        # + residual variance
+    loglik <- -n / 2 * (log(2 * pi * rss / n) + 1)
+    tibble(sample = sample, model = nm, n_params = n_coef[[nm]], rss = rss,
+           resid_se = sqrt(rss / (n - n_coef[[nm]])),
+           aic = -2 * loglik + 2 * k, bic = -2 * loglik + log(n) * k)
+  }))
+}
+
+bind_rows(compare_age_fits(judgments, "all participants"),
+          compare_age_fits(children, "children only")) %>%
+  mutate(across(c(rss, resid_se, aic, bic), ~ round(.x, 1)))
 ```
 
 ### By category
@@ -479,4 +614,208 @@ cat("\n--- referents agree ~ age (logistic, all participants) ---\n")
 agree_model <- glmer(agree ~ age_yrs + (1 | participant_id) + (1 | target_category),
                      family = binomial, data = agree_dat)
 summary(agree_model)
+```
+
+## 8. Referent accuracy and error patterns by age (children only)
+
+The counterpart to the feature-level plots in `08_features_analysis.ipynb`, using the
+same age bins. Referents come from the isolated judgments (`15b`), where the drawing and
+the description were each labeled on their own, so a drawing's label cannot lean on the
+description. Set `REFERENT_SOURCE <- "joint"` to use the joint labels from `15` instead.
+
+Labels more specific than the basic level are counted as the basic level (hermit crab ->
+crab, sea turtle and tortoise -> turtle, orca -> whale), so "sea turtle" for a turtle is
+correct here. That makes accuracy and agreement in this section a little higher than the
+exact-match `*_correct` and `referents_agree` columns from `15`/`15b`, which the earlier
+sections use.
+
+```{r referent-errors-setup}
+REFERENT_SOURCE <- "isolated"
+
+# Same bins as the feature-level plots in 08
+AGE_BREAKS_YRS <- c(2, 4, 5, 6, 7, 8, 9, 10, 13)
+AGE_LABELS_YRS <- c("2-3", "4", "5", "6", "7", "8", "9", "10-12")
+
+# Labels more specific than a study animal's basic level, mapped up to it
+BASIC_LEVEL <- c("hermit crab" = "crab", "sea turtle" = "turtle", "tortoise" = "turtle",
+                 "orca" = "whale")
+to_basic_level <- function(x) coalesce(unname(BASIC_LEVEL[x]), x)
+
+ref_kids <- if (REFERENT_SOURCE == "isolated") {
+  read_csv(ISOLATED_CSV) %>%
+    filter(isolated_version == ISOLATED_VERSION, is_child,
+           draw_interference == 0, utterance_interference == 0) %>%
+    transmute(participant_id, target_category, age_yrs,
+              drawing_referent   = drawing_referent_iso,
+              utterance_referent = utterance_referent_iso)
+} else {
+  children %>%
+    select(participant_id, target_category, age_yrs, drawing_referent, utterance_referent)
+}
+# Agreement recomputed on the basic-level labels, with the 15 convention: "unclear" on either
+# side is not a match, and a missing label is unknown
+ref_kids <- ref_kids %>%
+  mutate(across(c(drawing_referent, utterance_referent), to_basic_level),
+         referents_agree = if_else(is.na(drawing_referent) | is.na(utterance_referent), NA,
+                                   drawing_referent == utterance_referent &
+                                     drawing_referent != "unclear"),
+         age_bin = cut(age_yrs, AGE_BREAKS_YRS, labels = AGE_LABELS_YRS, right = FALSE))
+
+cat(REFERENT_SOURCE, "referents:", nrow(ref_kids), "child trials\n")
+
+# Mean and SD of 0/1 flags within each age bin, the SD clamped to [0, 1]
+summarise_flags <- function(dat, ...) {
+  dat %>%
+    group_by(..., age_bin, level) %>%
+    summarise(n = n(), proportion = mean(has), sd = sd(has), .groups = "drop") %>%
+    mutate(lower = pmax(0, proportion - sd), upper = pmin(1, proportion + sd))
+}
+
+# Bars per age bin, coloured by level, with the individual 0/1 flags jittered behind them
+plot_binned_flags <- function(pts, bars, title, y_label, fill_name) {
+  bin_n <- bars %>% distinct(age_bin, n)
+  dodge <- position_dodge(width = 0.85)
+  ggplot(bars, aes(x = age_bin, y = proportion, fill = level)) +
+    geom_point(data = pts, aes(y = has, colour = level),
+               position = position_jitterdodge(jitter.width = 0.15, jitter.height = 0.03,
+                                               dodge.width = 0.85, seed = 1),
+               size = 0.8, alpha = 0.2, show.legend = FALSE) +
+    geom_col(position = dodge, width = 0.8, alpha = 0.85) +
+    geom_errorbar(aes(ymin = lower, ymax = upper), position = dodge, width = 0.2) +
+    scale_fill_viridis_d(option = "magma", begin = 0.15, end = 0.85, name = fill_name) +
+    scale_colour_viridis_d(option = "magma", begin = 0.15, end = 0.85) +
+    scale_x_discrete(labels = setNames(paste0(bin_n$age_bin, "\n(n=", bin_n$n, ")"), bin_n$age_bin)) +
+    scale_y_continuous(limits = c(-0.05, 1.05), breaks = seq(0, 1, 0.25)) +
+    labs(title = title, x = "Age (years)", y = y_label) +
+    theme_bw(base_size = 14) +
+    theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+}
+```
+
+### Accuracy and agreement by age
+
+```{r referent-accuracy-by-age, fig.width=12, fig.height=6}
+ACCURACY_LEVELS <- c("Drawing correct", "Description correct", "Drawing and description agree")
+
+accuracy_df <- ref_kids %>%
+  transmute(participant_id, target_category, age_bin,
+            `Drawing correct`               = drawing_referent == target_category,
+            `Description correct`           = utterance_referent == target_category,
+            `Drawing and description agree` = referents_agree) %>%
+  pivot_longer(all_of(ACCURACY_LEVELS), names_to = "level", values_to = "has") %>%
+  filter(!is.na(has)) %>%
+  mutate(has = as.integer(has), level = factor(level, levels = ACCURACY_LEVELS))
+
+accuracy_summary <- summarise_flags(accuracy_df)
+
+accuracy_summary %>%
+  select(age_bin, n, level, proportion) %>%
+  pivot_wider(names_from = level, values_from = proportion) %>%
+  mutate(across(all_of(ACCURACY_LEVELS), ~ round(.x, 2)))
+
+p_ref_accuracy <- plot_binned_flags(accuracy_df, accuracy_summary,
+                                    "Referent accuracy by age",
+                                    "Proportion of trials", NULL)
+p_ref_accuracy
+ggsave(fig_path("referent_accuracy_by_age"), p_ref_accuracy, width = 12, height = 6, dpi = 300)
+```
+
+### When the referent was wrong, how close was it?
+
+Every wrong label is placed on a ladder of similarity to the target, closest first:
+
+- **Another study animal**: one of the other five animals in the task
+- **Other sea animal**: any other aquatic animal (fish, dolphin, jellyfish, lobster...)
+- **Land or air animal**: any other animal, real or not (ant, dog, bird, dinosaur, dragon...)
+- **Unclear or not an animal**: the judge said "unclear", or named a non-animal (tooth, snowman)
+
+```{r referent-error-levels}
+# Subordinate labels are already mapped to their basic level (BASIC_LEVEL above), so a
+# hermit crab for a turtle counts as another study animal
+STUDY_ANIMALS <- c("crab", "octopus", "seahorse", "shark", "turtle", "whale")
+SEA_ANIMALS <- c("fish", "anglerfish", "dolphin", "jellyfish", "squid", "lobster",
+                 "crayfish", "shrimp", "starfish", "stingray", "seal", "walrus", "penguin",
+                 "tadpole", "axolotl", "anemone")
+NOT_ANIMALS <- c("unclear", "tooth", "snowman")
+ERROR_LEVELS <- c("Another study animal", "Other sea animal",
+                  "Land or air animal", "Unclear or not an animal")
+
+errors_df <- ref_kids %>%
+  pivot_longer(c(drawing_referent, utterance_referent),
+               names_to = "modality", values_to = "referent") %>%
+  filter(!is.na(referent), referent != target_category) %>%
+  mutate(modality = factor(if_else(modality == "drawing_referent", "Drawings", "Descriptions"),
+                           levels = c("Drawings", "Descriptions")),
+         error_level = factor(case_when(
+           referent %in% STUDY_ANIMALS ~ "Another study animal",
+           referent %in% SEA_ANIMALS   ~ "Other sea animal",
+           referent %in% NOT_ANIMALS   ~ "Unclear or not an animal",
+           TRUE                        ~ "Land or air animal"), levels = ERROR_LEVELS))
+
+# Every wrong label and where it landed, so the ladder can be checked
+errors_df %>%
+  count(error_level, referent, sort = TRUE) %>%
+  group_by(error_level) %>%
+  summarise(n_trials = sum(n), labels = paste0(referent, " (", n, ")", collapse = ", "),
+            .groups = "drop")
+
+errors_df %>% count(modality, error_level) %>%
+  group_by(modality) %>% mutate(proportion = round(n / sum(n), 2))
+```
+
+```{r referent-errors-by-age, fig.width=13, fig.height=10}
+# One row per wrong trial x level: 1 for the level its label landed on, 0 for the rest
+error_flags <- errors_df %>%
+  select(participant_id, target_category, modality, age_bin, error_level) %>%
+  crossing(level = factor(ERROR_LEVELS, levels = ERROR_LEVELS)) %>%
+  mutate(has = as.integer(level == error_level))
+
+error_summary <- summarise_flags(error_flags, modality)
+
+error_summary %>%
+  select(modality, age_bin, n, level, proportion) %>%
+  pivot_wider(names_from = level, values_from = proportion) %>%
+  mutate(across(all_of(ERROR_LEVELS), ~ round(.x, 2)))
+
+p_err_draw <- plot_binned_flags(filter(error_flags, modality == "Drawings"),
+                                filter(error_summary, modality == "Drawings"),
+                                "Wrong drawing referents", "Proportion of wrong drawings",
+                                "Wrong label was")
+p_err_desc <- plot_binned_flags(filter(error_flags, modality == "Descriptions"),
+                                filter(error_summary, modality == "Descriptions"),
+                                "Wrong description referents", "Proportion of wrong descriptions",
+                                "Wrong label was")
+p_err_draw
+p_err_desc
+ggsave(fig_path("referent_errors_by_age_drawings"), p_err_draw, width = 13, height = 5, dpi = 300)
+ggsave(fig_path("referent_errors_by_age_descriptions"), p_err_desc, width = 13, height = 5, dpi = 300)
+```
+
+### What the wrong referents were
+
+```{r referent-errors-labels, fig.width=12, fig.height=7}
+plot_error_labels <- function(modality_name) {
+  errors_df %>%
+    filter(modality == modality_name) %>%
+    count(target_category, referent, error_level) %>%
+    mutate(referent_plot = reorder_within(referent, n, target_category)) %>%
+    ggplot(aes(n, referent_plot, fill = error_level)) +
+    geom_col(width = 0.75) +
+    facet_wrap(~ target_category, scales = "free_y") +
+    scale_y_reordered() +
+    scale_fill_viridis_d(option = "magma", begin = 0.15, end = 0.85, drop = FALSE,
+                         name = "Wrong label was") +
+    labs(title = paste("What wrong", str_to_lower(modality_name), "were called"),
+         subtitle = "child trials; faceted by the animal the child was asked for",
+         x = "Number of trials", y = NULL) +
+    theme_bw(base_size = 12) +
+    theme(axis.text.y = element_text(size = 8))
+}
+
+p_err_labels_draw <- plot_error_labels("Drawings")
+p_err_labels_desc <- plot_error_labels("Descriptions")
+p_err_labels_draw
+p_err_labels_desc
+ggsave(fig_path("referent_error_labels_drawings"), p_err_labels_draw, width = 12, height = 7, dpi = 300)
+ggsave(fig_path("referent_error_labels_descriptions"), p_err_labels_desc, width = 12, height = 7, dpi = 300)
 ```

@@ -90,7 +90,7 @@ def drawing_image_paths() -> dict[tuple[str, str], str]:
     full["participant_id"] = full["participant_id"].astype(str).str.strip()
     out = {}
     for _, r in full.iterrows():
-        p = ge.resolve_image_path(r["image1"], FULL_IMAGE_ROOT)
+        p = ge.resolve_image_path(r["image1"], FULL_IMAGE_ROOT, highres=True)
         if p and p.exists():
             out[(r["participant_id"], r["target_category"])] = str(p)
     return out
@@ -139,13 +139,13 @@ def build_trials() -> pd.DataFrame:
                .reset_index(drop=True))
 
 
-def load_progress() -> tuple[pd.DataFrame, set]:
+def load_progress() -> pd.DataFrame:
     if OUT_CSV.exists():
         done = pd.read_csv(OUT_CSV)
         if all(c in done.columns for c in KEY_COLS):
-            return done, set(map(tuple, done[KEY_COLS].astype(str).values))
+            return done
         print(f"  ! {OUT_CSV} has an older column layout — ignoring it for resume")
-    return pd.DataFrame(), set()
+    return pd.DataFrame()
 
 
 def summarize(cur: pd.DataFrame) -> None:
@@ -177,10 +177,9 @@ def main():
     args = ap.parse_args()
 
     trials = build_trials()
-    done_df, done_keys = load_progress()
-    outstanding = trials[[
-        tuple(str(v) for v in row) not in done_keys for row in trials[KEY_COLS].values
-    ]]
+    # Re-judges any trial whose image or utterance text changed since it was saved
+    outstanding, done_df = tp.split_outstanding(trials, load_progress(), KEY_COLS,
+                                                ["image_path", "utterance_text"])
     n_done = len(trials) - len(outstanding)
     if args.limit is not None:
         outstanding = outstanding.head(args.limit)

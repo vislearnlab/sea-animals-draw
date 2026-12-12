@@ -7,7 +7,7 @@ date: "9.24.26"
 
 Does order impact the information children provide? For example, if context if provided by the first animal, are later animals more specific to unique features within sea animals (vs animals more broadly)?
 
-`trial_num_animal` (1–6) comes from `preprocessing/05b_add_trial_num.py`. It is
+`trial_num_animal` (1–6) comes from `preprocessing/05a_create_tidy_data.ipynb`. It is
 **not** the raw `trial_num`, which runs 5–12: every session opens with a fixed
 warm-up block (square, shape, this_square, then a penguin), after which the six sea animals appear in randomised order. So
 `trial_num_animal` is the rank of the raw trial among the six animals only.
@@ -30,7 +30,11 @@ CATEGORIES <- c("crab", "octopus", "seahorse", "shark", "turtle", "whale")
 # only complete children (n_animals_present == 6); FALSE keeps everyone.
 COMPLETE_ONLY <- TRUE
 
-drawings <- read_csv("../data/tidy/drawings.csv") %>%
+# TRUE uses CLIP drawing similarities from the 768px highres drawings (05a with HIGHRES)
+HIGHRES <- TRUE
+DRAWINGS_CSV <- if (HIGHRES) "../data/tidy/drawings_highres.csv" else "../data/tidy/drawings.csv"
+
+drawings <- read_csv(DRAWINGS_CSV) %>%
   filter(is_child, draw_exists == 1, draw_interference == 0) %>%
   mutate(target_category = str_to_lower(target_category)) %>%
   filter(target_category %in% CATEGORIES)
