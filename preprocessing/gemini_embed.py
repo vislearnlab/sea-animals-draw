@@ -89,6 +89,8 @@ CATEGORY_ORDER = ["crab", "octopus", "whale", "shark", "seahorse", "turtle"]
 
 # Where the lab's stored absolute paths turn into this checkout's relative ones.
 _PATH_ANCHOR = "sketches_full_dataset/"
+# Same filenames, rendered from the stroke data at 768px instead of the 256px canvas export
+_HIGHRES_ANCHOR = "sketches_full_dataset_highres/"
 
 
 def _is_missing(value) -> bool:
@@ -114,15 +116,22 @@ def target_category_from_text1(text1):
     return re.sub(r"^(a|an|this)_", "", str(text1)).replace("_", " ").lower().strip()
 
 
-def resolve_image_path(stored_path, root) -> Path | None:
+def resolve_image_path(stored_path, root, highres=False) -> Path | None:
     """Map a drawing path stored by the lab onto a local `root`.
 
+    `highres=True` points at the 768px copy in sketches_full_dataset_highres/, since
+    the stored image1 paths all name the 256px folder.
     """
     if _is_missing(stored_path):
         return None
     p = str(stored_path)
     i = p.find(_PATH_ANCHOR)
-    return Path(root) / (p[i:] if i != -1 else p)
+    if i == -1:
+        return Path(root) / p
+    rel = p[i:]
+    if highres:
+        rel = _HIGHRES_ANCHOR + rel[len(_PATH_ANCHOR):]
+    return Path(root) / rel
 
 
 def get_client():
