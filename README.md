@@ -47,9 +47,8 @@ Key tidy columns: `*_exists` and `*_interference` (exclusion flags); `trial_num_
 | `03g_talk_generate_gemini_embedding` | Gemini utterance embeddings, label similarity | local, API |
 | `04a`–`04d` | CLIP similarity to adults (`a`, `b`) and to self (`c`, `d`) | local |
 | `04ag`–`04dg` | Same on Gemini embeddings, excluding interference trials | — |
-| `05a_create_tidy_data` | Builds `data/tidy/` | local |
-| `05b_add_trial_num.py` | Adds presentation order to tidy (run after `05a`) | local |
-| `05c_create_test_pairs.py` | Builds `data/test_pairs/` from tidy | — |
+| `05a_create_tidy_data` | Builds `data/tidy/`, including presentation order | local |
+| `05b_create_test_pairs.py` | Builds `data/test_pairs/` from tidy | — |
 | `gemini_embed.py` | Shared Gemini helpers, imported by the scripts above | — |
 
 A `g` suffix means the same step with Gemini instead of CLIP.
@@ -72,8 +71,3 @@ A `g` suffix means the same step with Gemini instead of CLIP.
 | `16_visualize_alignment_within_child.Rmd` | Plots `15`, with age models | — |
 
 `PROMPT_VERSION` in `10` sets the judge prompt for `10`, `12` and `15`; `11` and `16` set it separately. Bumping it re-judges everything and keeps old rows.
-
-## Known gaps
-
-- Gemini half-time drawing embeddings have not been generated, so `draw_half_cossim_adults` is empty in `data/preprocessed/gemini/`.
-- `05a` rebuilds tidy without the presentation-order columns; run `05b` afterwards to get the run order (todo here: adjust for efficiency).
